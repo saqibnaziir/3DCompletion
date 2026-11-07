@@ -2,6 +2,11 @@
 
 Newest first. Each entry lists code changes and experiments, with where outputs live (outputs themselves are not tracked).
 
+## 2026-11-07: Exp3 (baseline comparison on the Exp2 split): PCA baseline
+- New `research/revision/exp3_baselines/pca_completion.py` (local, untracked). A linear PCA shape model fitted on exactly the 10,744 Exp2 training meshes: it replays the seed-1 80/20 shuffle of `process()`, and the result matches `norm_completion.pt` to 0.0009 mm. Completion is a MAP fit of the coefficients to the known vertices with a Gaussian prior; known vertices are kept exactly. K and σ are chosen on masked validation meshes (200 meshes × 3 strategies, 5–40% holes), never on test data. Scored on the four Exp2 benchmark cells (same masks, same CSV columns as `evaluate_benchmark.py`).
+- Basis cached at `revision/exp3_baselines/pca/pca_basis.npz` (K ≤ 700; 50 components explain 99.25% of the variance, 200 explain 99.87%). Results go to `revision/exp3_baselines/pca/results/{ref,a,b,c}/per_sample.csv`, with `tuning.csv` and `chosen.json` next to them.
+- Fix: the previous commit removed `research/` from disk as well as from the index. Its 67 files were restored from `325fee9~1`. They are still gitignored.
+
 ## 2026-11-07: DFAUST in the same pipeline; research/ kept local
 - New `config/dfaust.cfg`: the same three commands with `--config config/dfaust.cfg`. Test subject `50002` (random, seed 2026), patch + plane-cut holes only, 400 epochs. The config key `coma_dir` is now `data_dir`; the old name still works.
 - `prepare_data.py` accepts the DFAUST download (`registrations_*.hdf5`, exported to `<work_dir>/meshes` every 6th frame) and the exported layout `<subject>_<motion>/<frame>.ply`. Without an official test list, the last `seen_test_fraction` (10%) of every sequence is held out as the seen-subject test set.
