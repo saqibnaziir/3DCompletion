@@ -2,6 +2,18 @@
 
 Newest first. Each entry lists code changes and experiments, with where outputs live (outputs themselves are not tracked).
 
+## 2026-11-07: Exp3 PCA (subject-tuned) results vs Exp2 model
+- Tuning picked K = 1000 and σ = 3 mm (held-out-subject error 2.440 mm). K is on the edge of the grid, but at σ = 3 mm the curve is flat from K = 300 (2.442), so a wider grid would not change anything. Missing-region L2 in mm, paired over the same rows:
+
+  | cell | ours | PCA | ours better on | scatter (ours / PCA) | patch | plane cut |
+  |---|---|---|---|---|---|---|
+  | ref | 1.678 | **0.338** | 0.5% | 0.319 / **0.214** | 2.074 / **0.390** | 2.642 / **0.411** |
+  | a | 2.213 | 2.227 | 61.6% | **0.378** / 1.446 | 2.775 / **2.312** | 3.486 / **2.922** |
+  | b | 1.816 | **0.501** | 7.9% | 0.367 / **0.326** | 2.299 / **0.587** | 2.783 / **0.590** |
+  | c | 2.407 | 2.228 | 55.7% (p = 0.84) | **0.409** / 1.466 | 2.919 / **2.281** | 3.895 / **2.938** |
+
+- On unseen subjects the two tie overall (a: −0.6%, c: +8% for PCA). PCA wins on large patch and plane-cut holes by 0.5–1 mm, and the model wins on scatter holes by about 1 mm. Seam normals are better for the model in a and c (3.20 vs 5.67°, 3.55 vs 5.88°). With a seen subject (ref, b), PCA is better by 4–6×.
+
 ## 2026-11-07: Exp3 PCA re-tuned on held-out subjects
 - `pca_completion.py` now shares only the split with Exp2: the 13,430-mesh training list and the four test benchmarks (same meshes, same masks). It no longer uses Exp2's 80/20 train/val split or `norm_completion.pt`.
 - K and σ are chosen on 2 held-out training subjects (seed 2026: `FaceTalk_170809_00138_TA`, `FaceTalk_170904_03276_TA`, 3,021 meshes), with PCA fitted on the other 8. The grid is wider: K up to 1000, σ from 0.1 to 30 mm. PCA is then refitted on all 13,430 meshes. Output: `revision/exp3_baselines/pca_subject_tuned/`. The earlier frame-tuned results stay in `revision/exp3_baselines/pca/` for the record.
