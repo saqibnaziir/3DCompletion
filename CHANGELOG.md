@@ -2,6 +2,19 @@
 
 Newest first. Each entry lists code changes and experiments, with where outputs live (outputs themselves are not tracked).
 
+## 2026-11-07: Exp3 PCA results vs Exp2 model
+- Validation tuning picked K = 700 and σ = 0.1 mm, both on the edge of the grid. Validation error was 0.13 mm, because the validation meshes are frames of the training subjects. Missing-region L2 in mm (same rows, paired):
+
+  | cell | ours | PCA | ours better on |
+  |---|---|---|---|
+  | ref (seen/seen) | 1.678 | **0.150** | 0% of samples |
+  | a (unseen subject) | **2.213** | 2.958 | 82% |
+  | b (unseen expression) | 1.816 | **0.321** | 0% |
+  | c (both unseen) | **2.407** | 2.969 | 76% (plane cut n.s., p = 0.21) |
+
+- No file leakage: 0 training files contain a test subject or test expression. Cell a is the control: PCA does not drop to near zero there.
+- Diagnostic on cells a and c (300 random rows each, σ chosen on test data, so oracle and not for reporting): with σ = 3 mm, PCA reaches 2.20 mm (a) and 2.23 mm (c). On the same rows the model gets 2.27 and 2.31. The unseen-subject margin depends on the PCA regularisation, so the tuning must hold out subjects.
+
 ## 2026-11-07: Exp3 (baseline comparison on the Exp2 split): PCA baseline
 - New `research/revision/exp3_baselines/pca_completion.py` (local, untracked). A linear PCA shape model fitted on exactly the 10,744 Exp2 training meshes: it replays the seed-1 80/20 shuffle of `process()`, and the result matches `norm_completion.pt` to 0.0009 mm. Completion is a MAP fit of the coefficients to the known vertices with a Gaussian prior; known vertices are kept exactly. K and σ are chosen on masked validation meshes (200 meshes × 3 strategies, 5–40% holes), never on test data. Scored on the four Exp2 benchmark cells (same masks, same CSV columns as `evaluate_benchmark.py`).
 - Basis cached at `revision/exp3_baselines/pca/pca_basis.npz` (K ≤ 700; 50 components explain 99.25% of the variance, 200 explain 99.87%). Results go to `revision/exp3_baselines/pca/results/{ref,a,b,c}/per_sample.csv`, with `tuning.csv` and `chosen.json` next to them.
