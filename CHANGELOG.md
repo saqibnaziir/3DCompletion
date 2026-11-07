@@ -2,6 +2,10 @@
 
 Newest first. Each entry lists code changes and experiments, with where outputs live (outputs themselves are not tracked).
 
+## 2026-11-07: Exp3 PCA re-tuned on held-out subjects
+- `pca_completion.py` now shares only the split with Exp2: the 13,430-mesh training list and the four test benchmarks (same meshes, same masks). It no longer uses Exp2's 80/20 train/val split or `norm_completion.pt`.
+- K and σ are chosen on 2 held-out training subjects (seed 2026: `FaceTalk_170809_00138_TA`, `FaceTalk_170904_03276_TA`, 3,021 meshes), with PCA fitted on the other 8. The grid is wider: K up to 1000, σ from 0.1 to 30 mm. PCA is then refitted on all 13,430 meshes. Output: `revision/exp3_baselines/pca_subject_tuned/`. The earlier frame-tuned results stay in `revision/exp3_baselines/pca/` for the record.
+
 ## 2026-11-07: Exp3 PCA results vs Exp2 model
 - Validation tuning picked K = 700 and σ = 0.1 mm, both on the edge of the grid. Validation error was 0.13 mm, because the validation meshes are frames of the training subjects. Missing-region L2 in mm (same rows, paired):
 
