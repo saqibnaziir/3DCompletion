@@ -32,7 +32,7 @@ from utils.diffusion import GaussianDiffusion
 from utils.funcs import save_ply_explicit
 from utils.normals import normal_angular_error, boundary_band
 from scripts.infer_diffusion import (parse_diffusion_section, build_denoiser,
-                                     get_template_info, complete)
+                                     get_template_info, complete, complete_with_prior)
 
 # Half-open bins covering everything (a few masks land just outside 5-40%).
 SIZE_BINS = [(0.0, 0.15), (0.15, 0.25), (0.25, 1.01)]
@@ -100,17 +100,23 @@ def main():
     torch.manual_seed(args.seed)
     np.random.seed(args.seed)
 
-    denoiser = build_denoiser(config, dcfg, device, use_ema=True, use_last=args.use_last)
+    scale = torch.load(os.path.join(config['checkpoint_dir'], 'diffusion_scale.pt'),
+                       map_location=device, weights_only=False)
+    sigma, clip_value = scale['sigma'].to(device), scale.get('clip_value')
+    prior = None
+    if 'pca_prior' in scale:                     # residual model (Exp4)
+        from utils.pca_prior import PCAPrior
+        prior = PCAPrior(scale['pca_prior'], device)
+        print(f'PCA prior: {prior.path} (K={prior.K}, full model)')
+
+    denoiser = build_denoiser(config, dcfg, device, use_ema=True, use_last=args.use_last,
+                              in_ch=10 if prior is not None else 7)
     diffusion = GaussianDiffusion(timesteps=dcfg['timesteps'], schedule=dcfg['schedule'],
                                   predict=dcfg['predict']).to(device)
     template_mesh, _ = get_template_info(config)
     faces = np.asarray(template_mesh.faces)
     n_verts = len(template_mesh.vertices)
     adj = adjacency(faces, n_verts)
-
-    scale = torch.load(os.path.join(config['checkpoint_dir'], 'diffusion_scale.pt'),
-                       map_location=device, weights_only=False)
-    sigma, clip_value = scale['sigma'].to(device), scale.get('clip_value')
 
     # prepare_data.py writes masks.npz / index.csv; the revision benchmark used
     # the official_test_ prefix.
@@ -153,8 +159,13 @@ def main():
 
         partial = gt.copy()
         partial[mask] = 0.0
-        comp = complete(denoiser, diffusion, partial, mask, config, device, sigma,
-                        clip_value=clip_value, num_steps=num_steps, num_samples=1)[0]
+        if prior is None:
+            comp = complete(denoiser, diffusion, partial, mask, config, device, sigma,
+                            clip_value=clip_value, num_steps=num_steps, num_samples=1)[0]
+        else:
+            comp = complete_with_prior(denoiser, diffusion, partial, mask, config, device,
+                                       sigma, scale['sigma_res'], prior,
+                                       num_steps=num_steps, num_samples=1)[0]
 
         err = np.linalg.norm(comp - gt, axis=1) * 1000.0         # m -> mm
         ang, valid = normal_angular_error(comp, gt, faces)

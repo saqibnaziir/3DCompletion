@@ -2,6 +2,16 @@
 
 Newest first. Each entry lists code changes and experiments, with where outputs live (outputs themselves are not tracked).
 
+## 2026-11-12: Exp4 (PCA prior + residual diffusion), ready to train
+- Idea: a PCA model completes the global shape in closed form. The diffusion Graph U-Net then generates only the residual (true face − PCA face) inside the hole, conditioned on the PCA face as 3 extra input channels (`in_ch` 7 → 10). Known vertices: residual exactly 0, so they stay exact.
+- New `utils/pca_prior.py`: `PCAPrior` holds the PCA models and does the batched MAP fit on the GPU (K = 300, σ = 3 mm, both from the Exp3 held-out-subject tuning on training data).
+- New `research/revision/exp4_pca_prior/build_pca_prior.py` (local). It replays the seed-1 80/20 shuffle; all 13,430 processed meshes match their source files exactly (0 mm). It then splits the 10 training subjects into 5 folds of 2 (seed 2026) and fits one PCA without each fold (cross-fitted), plus a full model on all 10,744 training meshes. Prior error on 300 masked validation meshes: cross-fitted 2.466 mm, full 0.327 mm, matching PCA on unseen (Exp3 a/c) and seen (ref) people. Output: `revision/exp4_pca_prior/pca_prior.pt`.
+- `scripts/train_diffusion.py`: new `--pca_prior`, `--prior_full_prob` (default 0.5: half of the training samples get the full-model prior, so the network also learns the seen-subject regime used for test cells ref and b), and `--max_batches` (debug). The residual is standardised by its own per-axis std (about 1.4 mm, estimated on 100 training batches and kept on `--resume`). The normal loss acts on prior + residual, the same quantity as in Exp2. Without `--pca_prior` the code path is unchanged.
+- `utils/completion_dataset.py`: samples carry `sample_idx`, which selects the cross-fitted model. `scripts/infer_diffusion.py`: `build_denoiser(in_ch=)`, new `complete_with_prior` (uses the full PCA model). `scripts/evaluate_benchmark.py` switches to it when `diffusion_scale.pt` names a prior.
+- Checks: the 5-batch training and 3-sample evaluation smoke tests ran end to end. Exp2 evaluation reproduces its stored `per_sample.csv` rows exactly, so the plain model is unaffected.
+- Run: `research\revision\exp4_pca_prior\train_exp4.bat` (same settings as `train_exp2.bat` plus the prior; 300 epochs), then `test_exp4.bat` (the four Exp2 cells). Config `research/configs/config_diffusion_exp4_pcaprior.cfg` differs from the Exp2 config only in `checkpoint_dir`. Outputs go to `revision/exp4_pca_prior/{checkpoints,results}/`.
+- Side note: the normal loss (Exp2 and Exp4) takes normals of the mean-subtracted offset field, not of the mesh (`normal_cosine_loss` gets `x0 * sigma` without the template mean). Kept as is so Exp4 differs from Exp2 only by the prior.
+
 ## 2026-11-07: Exp3 PCA (subject-tuned) results vs Exp2 model
 - Tuning picked K = 1000 and σ = 3 mm (held-out-subject error 2.440 mm). K is on the edge of the grid, but at σ = 3 mm the curve is flat from K = 300 (2.442), so a wider grid would not change anything. Missing-region L2 in mm, paired over the same rows:
 

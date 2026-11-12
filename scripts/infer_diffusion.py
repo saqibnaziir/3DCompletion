@@ -58,7 +58,7 @@ def load_norm(config):
     return nd['mean'], nd['std'], nd['std'] is None
 
 
-def build_denoiser(config, dcfg, device, use_ema=True, use_last=False):
+def build_denoiser(config, dcfg, device, use_ema=True, use_last=False, in_ch=7):
     """
     use_last: load 'diffusion_denoiser_ema_last.pt' (the LAST epoch) instead of
     'diffusion_denoiser_ema.pt' (the BEST-EVAL epoch, which is the default and
@@ -69,7 +69,7 @@ def build_denoiser(config, dcfg, device, use_ema=True, use_last=False):
     pA, pD, pU = get_mesh_matrices(config)
     denoiser = GraphUNetDenoiser(
         list(pA), list(pD), list(pU),
-        in_ch=7, out_ch=3,
+        in_ch=in_ch, out_ch=3,
         base_channels=dcfg['base_channels'],
         channel_mults=dcfg['channel_mults'],
         time_embed_dim=dcfg['time_embed_dim'],
@@ -156,6 +156,47 @@ def complete(denoiser, diffusion, verts_np, missing_mask, config, device,
 
         final = verts_np.copy()
         final[missing_mask] = out[missing_mask]      # blend (known exact)
+        results.append(final)
+    return results
+
+
+@torch.no_grad()
+def complete_with_prior(denoiser, diffusion, verts_np, missing_mask, config, device,
+                        sigma, sigma_res, prior, num_steps=50, num_samples=1):
+    """
+    Residual (PCA-prior) completion. The PCA model fitted on all training meshes
+    completes the global shape; the diffusion model samples the residual inside
+    the hole (known residual clamped to exactly 0). Returns a list of
+    `num_samples` (N,3) meshes in ORIGINAL coords, known vertices exact.
+    """
+    mean, std, mean_only = load_norm(config)
+    if not mean_only:
+        raise SystemExit("PCA prior assumes mean-only normalisation.")
+    mean_np = mean.numpy()
+    N = len(verts_np)
+    miss = torch.as_tensor(missing_mask, device=device)
+
+    y = verts_np.astype(np.float32) - mean_np
+    y[missing_mask] = 0.0
+    y_t = torch.as_tensor(y, device=device)
+    pr = prior.fit(y_t[None], miss[None],
+                   torch.tensor([prior.full_index], device=device))[0]      # (N,3)
+
+    sigma = sigma.to(device)
+    sigma_res = sigma_res.to(device)
+    cond = torch.cat([y_t / sigma, (~miss).float().unsqueeze(-1), pr / sigma], dim=-1)
+    known = ~miss
+    zeros = torch.zeros(N, 3, device=device)
+
+    results = []
+    for _ in range(num_samples):
+        r = diffusion.ddim_sample(
+            denoiser, cond, B=1, nodes_per_graph=N,
+            known_mask=known, known_values=zeros,
+            num_steps=num_steps, device=device, progress=(num_samples == 1))
+        out = (pr + r * sigma_res).cpu().numpy() + mean_np
+        final = verts_np.copy()
+        final[missing_mask] = out[missing_mask]
         results.append(final)
     return results
 

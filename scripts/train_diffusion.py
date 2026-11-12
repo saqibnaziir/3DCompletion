@@ -90,14 +90,60 @@ def laplacian_loss(verts, edge_index, missing_mask):
 
 
 # ----------------------------------------------------------------------------
+def prior_inputs(batch, B, N, sigma, prior, sigma_res, split, full_prob):
+    """
+    PCA-prior (residual) mode. Returns (x0, cond, prior_flat):
+      x0    = (y - prior) / sigma_res        residual target, 0 on known vertices
+      cond  = [partial/sigma, mask, prior/sigma]   7 channels
+    The prior is computed on the GPU with the cross-fitted model of each mesh's
+    subject (or, with probability full_prob, the full model).
+    """
+    y = batch.y.view(B, N, 3)
+    miss = batch.vertex_mask.view(B, N)
+    model_idx = prior.model_for(split, batch.sample_idx.view(-1), full_prob)
+    pr = prior.fit(y, miss, model_idx).reshape(B * N, 3)
+    x0 = (batch.y - pr) / sigma_res
+    cond = torch.cat([batch.x[:, :3] / sigma, batch.x[:, 3:4], pr / sigma], dim=-1)
+    return x0, cond, pr
+
+
+@torch.no_grad()
+def estimate_residual_scale(loader, prior, device, N, full_prob, n_batches=100):
+    """Per-axis std of the PCA residual over missing vertices (training split)."""
+    sq, cnt = torch.zeros(3, device=device, dtype=torch.float64), 0
+    for i, batch in enumerate(loader):
+        if i >= n_batches:
+            break
+        batch = batch.to(device)
+        B = batch.num_graphs
+        model_idx = prior.model_for('train', batch.sample_idx.view(-1), full_prob)
+        pr = prior.fit(batch.y.view(B, N, 3), batch.vertex_mask.view(B, N), model_idx)
+        res = (batch.y.view(B, N, 3) - pr)[batch.vertex_mask.view(B, N)]
+        sq += (res.double() ** 2).sum(0)
+        cnt += res.shape[0]
+    return torch.sqrt(sq / max(cnt, 1)).float().clamp(min=1e-6)
+
+
+def resuming_scale(args, scale_path):
+    """On resume keep the residual scale of the original run (it is estimated
+    from random masks, so re-estimating would shift the target slightly)."""
+    if not (args.resume or args.resume_from_weights) or not os.path.exists(scale_path):
+        return False
+    return 'sigma_res' in torch.load(scale_path, weights_only=False)
+
+
 def run_epoch(denoiser, diffusion, loader, optimizer, device, N, dcfg,
               lambda_known, lambda_missing, sigma, ema=None, train=True,
-              faces=None):
+              faces=None, prior=None, sigma_res=None, full_prob=0.0,
+              max_batches=None):
     """
     Returns (mean_total_loss, mean_normal_deg). The second value is NaN unless
     the normal loss is active; it is the mean angular error of the predicted x0
     in degrees, logged so the run is readable in the same units as
     compare_arms.py without putting arccos in the gradient path.
+
+    With `prior` (a utils.pca_prior.PCAPrior) the model learns the residual
+    between the mesh and its PCA completion instead of the mesh itself.
     """
     denoiser.train(train)
     total = 0.0
@@ -109,16 +155,23 @@ def run_epoch(denoiser, diffusion, loader, optimizer, device, N, dcfg,
 
     ctx = torch.enable_grad() if train else torch.no_grad()
     with ctx:
-        for batch in tqdm(loader, desc='train' if train else 'eval', leave=False):
+        for b_i, batch in enumerate(tqdm(loader, desc='train' if train else 'eval',
+                                         leave=False)):
+            if max_batches is not None and b_i >= max_batches:
+                break
             batch = batch.to(device)
             B = batch.num_graphs
-            # Standardize the diffusion target to ~unit variance (sigma is per-axis
-            # std of the offset field). Without this the signal is ~300x smaller
-            # than the noise and the model cannot learn / sampling diverges.
-            x0 = batch.y / sigma               # (B*N, 3) standardized offsets
-            cond = batch.x.clone()             # (B*N, 4) [partial_xyz, mask]
-            cond[:, :3] = cond[:, :3] / sigma  # condition lives in the same space
             vmask = batch.vertex_mask          # (B*N,) True = missing
+            if prior is None:
+                # Standardize the diffusion target to ~unit variance (sigma is per-axis
+                # std of the offset field). Without this the signal is ~300x smaller
+                # than the noise and the model cannot learn / sampling diverges.
+                x0 = batch.y / sigma               # (B*N, 3) standardized offsets
+                cond = batch.x.clone()             # (B*N, 4) [partial_xyz, mask]
+                cond[:, :3] = cond[:, :3] / sigma  # condition lives in the same space
+            else:
+                x0, cond, pr = prior_inputs(batch, B, N, sigma, prior, sigma_res,
+                                            'train' if train else 'eval', full_prob)
 
             # Per-vertex geodesic depth weight, if the dataset produced one.
             vw = getattr(batch, 'loss_weight', None)
@@ -147,8 +200,16 @@ def run_epoch(denoiser, diffusion, loader, optimizer, device, N, dcfg,
                     # where the predicted x0 is actually informative.
                     snr = (diffusion.alphas_cumprod[t_node]
                            if dcfg['normal_snr_weight'] else None)
+                    # Normals are taken on the same quantity as in the plain model
+                    # (the standardized offset field), so with a prior the
+                    # residual is added back to the prior first.
+                    if prior is None:
+                        shape_pred, shape_gt = x0_pred, x0
+                    else:
+                        shape_pred = (pr + x0_pred * sigma_res) / sigma
+                        shape_gt = batch.y / sigma
                     n_loss = normal_cosine_loss(
-                        x0_pred, x0, fb, sigma,
+                        shape_pred, shape_gt, fb, sigma,
                         region_mask=vmask, snr_weight=snr,
                         vertex_weight=vw if dcfg['normal_use_depth_weight'] else None)
                     loss = loss + dcfg['lambda_normal'] * n_loss
@@ -156,7 +217,7 @@ def run_epoch(denoiser, diffusion, loader, optimizer, device, N, dcfg,
                     # an unweighted mean is dominated by high-noise steps and is
                     # flat regardless of progress (see normal_angle_degrees).
                     nrm_deg_sum += B * float(normal_angle_degrees(
-                        x0_pred, x0, fb, sigma, region_mask=vmask, weight=snr))
+                        shape_pred, shape_gt, fb, sigma, region_mask=vmask, weight=snr))
 
                     if train and not getattr(run_epoch, '_balance_printed', False):
                         run_epoch._balance_printed = True
@@ -219,8 +280,6 @@ def train(config, dcfg, args):
     sigma = ds_train.data.y.std(dim=0).clamp(min=1e-6).to(device)
     std_absmax = float((ds_train.data.y / sigma.cpu()).abs().max())
     clip_value = dcfg.get('sampling_clip', 6.0)          # empirical sweet spot
-    torch.save({'sigma': sigma.cpu(), 'clip_value': clip_value},
-               os.path.join(ckpt_dir, 'diffusion_scale.pt'))
     print(f"Diffusion target std (sigma): {sigma.tolist()}")
     print(f"Data standardized absmax: {std_absmax:.2f}  |  saved clip_value: {clip_value}")
 
@@ -232,11 +291,35 @@ def train(config, dcfg, args):
                              num_workers=nw, pin_memory=True, drop_last=True,
                              persistent_workers=nw > 0)
 
+    # ---- optional PCA prior (residual diffusion) ------------------------------
+    prior, sigma_res, full_prob = None, None, args.prior_full_prob
+    scale = {'sigma': sigma.cpu(), 'clip_value': clip_value}
+    if args.pca_prior:
+        from utils.pca_prior import PCAPrior
+        prior = PCAPrior(os.path.abspath(args.pca_prior), device)
+        if (len(prior.fold_of['train']) != len(ds_train)
+                or len(prior.fold_of['eval']) != len(ds_eval)):
+            raise SystemExit("PCA prior was built for a different processed split.")
+        scale_path = os.path.join(ckpt_dir, 'diffusion_scale.pt')
+        if resuming_scale(args, scale_path):
+            sigma_res = torch.load(scale_path, weights_only=False)['sigma_res'].to(device)
+        else:
+            sigma_res = estimate_residual_scale(train_loader, prior, device, N, full_prob)
+        scale.update(sigma_res=sigma_res.cpu(), pca_prior=prior.path,
+                     prior_full_prob=full_prob)
+        print(f"PCA prior: {prior.path}\n  K={prior.K}  sigma={prior.sigma_m * 1000:.1f} mm  "
+              f"models={prior.n_models} (full model index {prior.full_index})  "
+              f"full-model probability={full_prob}\n"
+              f"  residual std (sigma_res): {[round(v * 1000, 3) for v in sigma_res.tolist()]} mm "
+              f"vs shape std {[round(v * 1000, 2) for v in sigma.tolist()]} mm")
+    torch.save(scale, os.path.join(ckpt_dir, 'diffusion_scale.pt'))
+    in_ch = 10 if prior is not None else 7
+
     print("Building denoiser + diffusion...")
     pA, pD, pU = get_mesh_matrices(config)
     denoiser = GraphUNetDenoiser(
         list(pA), list(pD), list(pU),
-        in_ch=7, out_ch=3,
+        in_ch=in_ch, out_ch=3,
         base_channels=dcfg['base_channels'],
         channel_mults=dcfg['channel_mults'],
         time_embed_dim=dcfg['time_embed_dim'],
@@ -335,12 +418,14 @@ def train(config, dcfg, args):
 
     print(f"Starting diffusion training (epochs {start_epoch}..{config['epoch']})")
     for epoch in range(start_epoch, config['epoch'] + 1):
+        prior_kw = dict(prior=prior, sigma_res=sigma_res, full_prob=full_prob,
+                        max_batches=args.max_batches)
         tr, tr_deg = run_epoch(denoiser, diffusion, train_loader, optimizer, device,
                                N, dcfg, lambda_known, lambda_missing, sigma,
-                               ema=ema, train=True, faces=faces_t)
+                               ema=ema, train=True, faces=faces_t, **prior_kw)
         ev, ev_deg = run_epoch(denoiser, diffusion, eval_loader, optimizer, device,
                                N, dcfg, lambda_known, lambda_missing, sigma,
-                               ema=None, train=False, faces=faces_t)
+                               ema=None, train=False, faces=faces_t, **prior_kw)
 
         lr_now = scheduler.get_last_lr()[0]
         writer.add_scalar('Loss/train', tr, epoch)
@@ -424,6 +509,17 @@ def main():
     parser.add_argument("--tag", type=str, default=None,
                         help="suffix for the checkpoint subfolder, e.g. --tag depthw -> "
                              "predict_x0_depthw (keeps arms from overwriting each other)")
+    parser.add_argument("--pca_prior", type=str, default=None,
+                        help="PCA prior file (research/revision/exp4_pca_prior/"
+                             "build_pca_prior.py). The model then learns the residual "
+                             "between the mesh and its PCA completion, conditioned on "
+                             "the PCA completion as 3 extra input channels")
+    parser.add_argument("--prior_full_prob", type=float, default=0.5,
+                        help="with --pca_prior: probability of using the full PCA model "
+                             "(seen-subject prior) instead of the cross-fitted one "
+                             "(unseen-subject prior) for a training sample")
+    parser.add_argument("--max_batches", type=int, default=None,
+                        help="debug: stop each train/eval pass after this many batches")
     parser.add_argument("--seed", type=int, default=1)
     parser.add_argument("--resume", action='store_true',
                         help="continue from diffusion_state.pt in the arm's checkpoint "

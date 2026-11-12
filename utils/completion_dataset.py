@@ -301,6 +301,10 @@ class MeshCompletionDataset(InMemoryDataset):
         # Store the boolean mask for loss weighting
         data.vertex_mask = torch.tensor(mask, dtype=torch.bool)  # True = missing
 
+        # Index of this mesh in the processed split, so a PCA prior can pick the
+        # cross-fitted model of the mesh's subject (utils/pca_prior.py).
+        data.sample_idx = torch.tensor([idx], dtype=torch.long)
+
         # Optional per-vertex geodesic depth weight. Attached only when enabled;
         # when absent the loss falls back to the flat lambda_known/lambda_missing
         # split, so the existing arms are unaffected.
