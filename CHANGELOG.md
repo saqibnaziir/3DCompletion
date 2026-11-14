@@ -2,6 +2,11 @@
 
 Newest first. Each entry lists code changes and experiments, with where outputs live (outputs themselves are not tracked).
 
+## 2026-11-14: Exp4 training finished
+- 300/300 epochs, no NaNs. Validation loss is still going down slowly (epochs 201–250 mean 0.0508, 251–300 mean 0.0475). The best-validation EMA checkpoint is from epoch 248 (0.0384). This loss is in residual units, so it cannot be compared with Exp2's loss. Residual std: 1.24 / 1.43 / 1.52 mm.
+- The trained checkpoint was smoke-tested on 6 samples of cell a and ran end to end.
+- New `research/revision/exp4_pca_prior/compare_exp4.py` (local). It compares Exp2, PCA and Exp4 row by row on each cell: means of all four metrics, a Wilcoxon test on the missing-region error, and a breakdown by hole type.
+
 ## 2026-11-12: Exp4 (PCA prior + residual diffusion), ready to train
 - Idea: a PCA model completes the global shape in closed form. The diffusion Graph U-Net then generates only the residual (true face − PCA face) inside the hole, conditioned on the PCA face as 3 extra input channels (`in_ch` 7 → 10). Known vertices: residual exactly 0, so they stay exact.
 - New `utils/pca_prior.py`: `PCAPrior` holds the PCA models and does the batched MAP fit on the GPU (K = 300, σ = 3 mm, both from the Exp3 held-out-subject tuning on training data).
