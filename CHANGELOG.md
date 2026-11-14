@@ -2,6 +2,11 @@
 
 Newest first. Each entry lists code changes and experiments, with where outputs live (outputs themselves are not tracked).
 
+## 2026-11-14: Exp4 qualitative figure (cell c)
+- New `research/revision/exp4_pca_prior/qualitative_exp4.py` (local). It shows Input, ground truth and the Exp2 / PCA / Exp4 completions, with error maps on one shared colour scale. Rows are not cherry-picked. For each hole type it takes the mesh whose Exp4 gain is closest to that type's median, and it adds one typical mesh where Exp4 loses to PCA. Each diffusion model draws 5 samples per mask, and the figure shows the median-error sample. Completed meshes are saved as .ply for MeshLab.
+- Output: `revision/exp4_pca_prior/figures/qualitative_c.{png,pdf}` and `meshes_c/`. Other cells: `--cell a|b|ref`.
+- What it shows on cell c: Exp4 removes Exp2's large failures on big holes (plane cut 4.11 → 3.00 mm, the red cheek and neck regions). It also keeps Exp2's clean result on scatter holes (0.35 mm), where PCA leaves blotchy errors (1.46 mm). On large holes Exp4 and PCA are close. The 20% gain over PCA in cell c comes mostly from scatter holes (0.375 vs 1.466 mm) and plane cuts (2.695 vs 2.938). Patches are a tie (2.258 vs 2.281).
+
 ## 2026-11-14: Exp4 results (PCA prior + residual diffusion)
 - Missing-region L2 in mm, paired over the same rows (from `compare_exp4.py`):
 
