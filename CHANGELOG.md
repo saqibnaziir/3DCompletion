@@ -2,6 +2,21 @@
 
 Newest first. Each entry lists code changes and experiments, with where outputs live (outputs themselves are not tracked).
 
+## 2026-11-14: Exp4 results (PCA prior + residual diffusion)
+- Missing-region L2 in mm, paired over the same rows (from `compare_exp4.py`):
+
+  | cell | Exp2 | PCA | Exp4 | Exp4 vs Exp2 | Exp4 vs PCA |
+  |---|---|---|---|---|---|
+  | ref | 1.678 | **0.338** | 0.422 | −74.9% | +24.8% (wins 29% of rows) |
+  | a | 2.213 | 2.227 | **1.782** | −19.5% (wins 74%) | −20.0% (wins 78%) |
+  | b | 1.816 | **0.501** | 0.557 | −69.3% | +11.3% (wins 40%) |
+  | c | 2.407 | 2.228 | **1.776** | −26.2% (wins 84%) | −20.3% (wins 80%) |
+
+  All differences are significant (Wilcoxon p < 1e-10).
+- Unseen subjects (a, c): Exp4 is best on every hole type and every metric. It keeps the diffusion model's strengths (scatter 0.36 vs PCA 1.45 mm; seam normals 3.13 vs PCA 5.67°) and improves on PCA's large-hole results (plane cut in a: 2.744 vs PCA 2.922 vs Exp2 3.486 mm).
+- Seen subjects (ref, b): far better than Exp2, and better than PCA on scatter holes (ref 0.188 vs 0.214). It is still about 0.1–0.15 mm worse than PCA on patch and plane-cut holes. Likely cause: there the full-model residual is only about 0.3 mm, and sampling adds noise of a similar size. Next things to try: average several samples, and adjust `prior_full_prob`.
+- Single seed, one sample per mask, best-validation EMA weights (epoch 248).
+
 ## 2026-11-14: Exp4 training finished
 - 300/300 epochs, no NaNs. Validation loss is still going down slowly (epochs 201–250 mean 0.0508, 251–300 mean 0.0475). The best-validation EMA checkpoint is from epoch 248 (0.0384). This loss is in residual units, so it cannot be compared with Exp2's loss. Residual std: 1.24 / 1.43 / 1.52 mm.
 - The trained checkpoint was smoke-tested on 6 samples of cell a and ran end to end.
