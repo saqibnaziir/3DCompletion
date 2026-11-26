@@ -2,6 +2,18 @@
 
 Newest first. Each entry lists code changes and experiments, with where outputs live (outputs themselves are not tracked).
 
+## 2026-11-26: Exp5, 3DGeoMeshNet and FaceCom on the Exp2 split (ready to run)
+- New `Compattators/exp2_baselines/` (local). Both baselines are retrained on the Exp2 training set, so the 2 test actors and the 2 test expressions are never seen. They are tested on the four Exp2 cells with the same masks and metrics as Exp2, PCA and Exp4.
+  - `stage_exp2_data.py`: the exact Exp2 train/val partition (10,744 / 2,686), re-normalised to mean and std. The template is the Exp2 training mean.
+  - `make_subset.py`: a fixed set of 100 meshes per cell × 3 masks, with genuine holed meshes.
+  - `train_*_exp2.py`: each baseline's own trainer, unmodified.
+  - `eval_*_exp2.py`: same protocol as the paper table (holed mesh → their own pipeline, known region copied from ground truth). Results are resumable. 3DGeoMeshNet also has `--protocol oracle`.
+  - `compare_baselines_exp2.py`: paired comparison against Exp2, PCA and Exp4.
+  - Run with `run_3dgeomeshnet_exp2.bat` and `run_facecom_exp2.bat`.
+- Smoke-tested end to end with 1-epoch models: staging, subset, training, and both evaluators.
+- Measured cost: 3DGeoMeshNet takes 2.5 min/epoch and 20 s/sample. FaceCom takes 4.6 min/epoch and about 2 min/sample, so FaceCom runs on every 2nd subset mesh (150 samples per cell).
+- Output: `revision/exp2_baselines/`.
+
 ## 2026-11-14: Exp4 qualitative figure (cell c)
 - New `research/revision/exp4_pca_prior/qualitative_exp4.py` (local). It shows Input, ground truth and the Exp2 / PCA / Exp4 completions, with error maps on one shared colour scale. Rows are not cherry-picked. For each hole type it takes the mesh whose Exp4 gain is closest to that type's median, and it adds one typical mesh where Exp4 loses to PCA. Each diffusion model draws 5 samples per mask, and the figure shows the median-error sample. Completed meshes are saved as .ply for MeshLab.
 - Output: `revision/exp4_pca_prior/figures/qualitative_c.{png,pdf}` and `meshes_c/`. Other cells: `--cell a|b|ref`.
