@@ -2,6 +2,19 @@
 
 Newest first. Each entry lists code changes and experiments, with where outputs live (outputs themselves are not tracked).
 
+## 2026-11-27: Exp5 results, 3DGeoMeshNet on the Exp2 split
+- 3DGeoMeshNet was trained for 300 epochs. The best-on-val checkpoint is from about epoch 181 (val L1 0.0377). After the machine shut down overnight, evaluation resumed at cell c sample 149 and completed all four cells (300 samples each).
+- Missing-region L2 in mm, paired over the same rows (from `compare_baselines_exp2.py`):
+
+  | cell | 3DGeoMeshNet | PCA | Exp2 | Exp4 | Exp4 vs 3DGeoMeshNet |
+  |---|---|---|---|---|---|
+  | ref | 1.849 | **0.359** | 1.618 | 0.448 | −75.8% (wins 96%) |
+  | a | 3.583 | 2.189 | 2.221 | **1.761** | −50.9% (wins 93%) |
+  | b | 2.335 | **0.479** | 1.757 | 0.535 | −77.1% (wins 95%) |
+  | c | 4.120 | 2.234 | 2.448 | **1.791** | −56.5% (wins 95%) |
+- Exp4 beats 3DGeoMeshNet in every cell and on every hole type (all p < 1e-45). 3DGeoMeshNet is worst on every metric, including seam-normal error (6.4–11.3° vs 1.3–3.4° for Exp4).
+- Output: `revision/exp2_baselines/results/3dgeomeshnet/`, `revision/exp2_baselines/results/compare_3dgeomeshnet.txt`.
+
 ## 2026-11-26: Exp5, 3DGeoMeshNet and FaceCom on the Exp2 split (ready to run)
 - New `Compattators/exp2_baselines/` (local). Both baselines are retrained on the Exp2 training set, so the 2 test actors and the 2 test expressions are never seen. They are tested on the four Exp2 cells with the same masks and metrics as Exp2, PCA and Exp4.
   - `stage_exp2_data.py`: the exact Exp2 train/val partition (10,744 / 2,686), re-normalised to mean and std. The template is the Exp2 training mean.
