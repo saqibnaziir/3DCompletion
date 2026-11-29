@@ -2,6 +2,16 @@
 
 Newest first. Each entry lists code changes and experiments, with where outputs live (outputs themselves are not tracked).
 
+## 2026-11-29: Exp6 (reviewer B2), deterministic graph U-Net without diffusion (ready to train)
+- New `utils.diffusion.DirectRegression`, a drop-in replacement for `GaussianDiffusion`. The same `GraphUNetDenoiser` (identical parameter count), conditioning, weighted x0 MSE, geodesic depth ramp and normal loss are trained to map the partial mesh to the complete mesh in one forward pass. The noise input is zeros and t is fixed at 0. At test time the known vertices are copied from the input. The output is deterministic, so it gives no uncertainty.
+- `train_diffusion.py --deterministic` and `evaluate_benchmark.py --deterministic` use it (needs `--param x0`). Checkpoints go to `regress_x0[_tag]`.
+- Two matched arms (local `research/revision/exp6_deterministic/`, configs `research/configs/config_det_exp{2,4}.cfg`):
+  - `det_exp4`: twin of Exp4 (with PCA prior).
+  - `det_exp2`: twin of Exp2 (no prior).
+  - Both use the same epochs (300), batch (4), seed (1) and loss flags as their diffusion counterparts, and both are tested on the same four Exp2 cells.
+- Smoke-tested end to end for both arms (5 batches, then 3 test samples). The smoke outputs were deleted.
+- Output: `revision/exp6_deterministic/`.
+
 ## 2026-11-29: Exp5 results, FaceCom on the Exp2 split
 - FaceCom was trained for 100 epochs. The best-on-val checkpoint is from epoch 97. Evaluation ran on every 2nd subset mesh, 150 samples per cell, at about 2.6 min per sample.
 - Missing-region L2 in mm on the 150 rows FaceCom covers, paired across all arms (`revision/exp2_baselines/results/compare_all_baselines.txt`):

@@ -246,6 +246,66 @@ class GaussianDiffusion(nn.Module):
 
 
 # ----------------------------------------------------------------------------
+# Deterministic regression baseline (same network, no diffusion)
+# ----------------------------------------------------------------------------
+class DirectRegression(nn.Module):
+    """
+    Drop-in replacement for GaussianDiffusion that removes the diffusion and
+    keeps everything else. The same GraphUNetDenoiser, inputs, loss weights and
+    normal loss are trained to map the partial mesh straight to the complete
+    one in a single forward pass:
+
+        x0_hat = denoiser(zeros, cond, t=0)
+
+    The noisy-input slot is fed zeros and the timestep is fixed at 0, so the
+    architecture and parameter count are identical to the diffusion model (the
+    time embedding becomes a constant learned bias). The loss is the same
+    weighted MSE on x0 that the x0-parameterised diffusion uses. At inference
+    the known vertices are copied from the observation, the one-shot form of
+    hard data-consistency. The output is deterministic: every "sample" is the
+    same mesh, so there is no per-vertex uncertainty.
+
+    Exposes the attributes and methods train_diffusion.py / infer_diffusion.py
+    call (p_losses, decode, ddim_sample, alphas_cumprod, timesteps, predict).
+    """
+
+    def __init__(self):
+        super().__init__()
+        self.timesteps = 1
+        self.predict = 'x0'
+        # alpha_bar = 1 -> the SNR weighting of the normal loss becomes 1.
+        self.register_buffer('alphas_cumprod', torch.ones(1))
+
+    def _forward(self, denoiser, cond, B):
+        t = torch.zeros(B, dtype=torch.long, device=cond.device)
+        x_in = torch.zeros(cond.shape[0], 3, device=cond.device, dtype=cond.dtype)
+        return denoiser(x_in, cond, t, B), t, x_in
+
+    def decode(self, model_out, x_t, t_per_node):
+        return model_out, torch.zeros_like(model_out)
+
+    def p_losses(self, denoiser, x0, cond, B, nodes_per_graph,
+                 vertex_mask, lambda_known=1.0, lambda_missing=3.0,
+                 vertex_weight=None):
+        model_out, t, x_in = self._forward(denoiser, cond, B)
+        if vertex_weight is not None:
+            weight = vertex_weight.to(dtype=x0.dtype)
+        else:
+            weight = torch.where(vertex_mask,
+                                 torch.full_like(vertex_mask, lambda_missing, dtype=x0.dtype),
+                                 torch.full_like(vertex_mask, lambda_known, dtype=x0.dtype))
+        loss = (weight.unsqueeze(-1) * (model_out - x0) ** 2).mean()
+        return loss, model_out, t, x_in, torch.zeros_like(x0)
+
+    @torch.no_grad()
+    def ddim_sample(self, denoiser, cond, B, nodes_per_graph, known_mask,
+                    known_values, num_steps=None, device='cpu', eta=0.0,
+                    progress=False, clip_value=None):
+        x0, _, _ = self._forward(denoiser, cond, B)
+        return torch.where(known_mask.unsqueeze(-1), known_values, x0)
+
+
+# ----------------------------------------------------------------------------
 # Exponential Moving Average of weights (standard for diffusion quality)
 # ----------------------------------------------------------------------------
 class EMA:

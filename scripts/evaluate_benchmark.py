@@ -28,7 +28,7 @@ _ROOT = os.path.abspath(os.path.join(os.path.dirname(__file__), '..'))
 sys.path.insert(0, _ROOT)
 
 from config.config import read_config
-from utils.diffusion import GaussianDiffusion
+from utils.diffusion import GaussianDiffusion, DirectRegression
 from utils.funcs import save_ply_explicit
 from utils.normals import normal_angular_error, boundary_band
 from scripts.infer_diffusion import (parse_diffusion_section, build_denoiser,
@@ -76,6 +76,8 @@ def main():
                     default=os.path.join(_ROOT, 'config', 'coma.cfg'))
     ap.add_argument('--param', required=True, choices=['eps', 'x0', 'v'])
     ap.add_argument('--tag', default=None)
+    ap.add_argument('--deterministic', action='store_true',
+                    help='evaluate a regress_x0[_tag] arm (train_diffusion.py --deterministic)')
     ap.add_argument('--bench_dir', default=os.path.join(_ROOT, 'revision', 'benchmark'))
     ap.add_argument('--out_dir', default=None,
                     help='default: revision/results/official_test/<arm>[_last]')
@@ -89,7 +91,8 @@ def main():
     config = read_config(args.config_file)
     dcfg = parse_diffusion_section(args.config_file)
     dcfg['predict'] = args.param
-    arm = f'predict_{args.param}' + (f'_{args.tag}' if args.tag else '')
+    arm = (f"{'regress' if args.deterministic else 'predict'}_{args.param}"
+           + (f'_{args.tag}' if args.tag else ''))
     config['checkpoint_dir'] = os.path.join(config['checkpoint_dir'], arm)
     num_steps = args.steps or dcfg['sampling_steps']
     out_dir = args.out_dir or os.path.join(_ROOT, 'revision', 'results', 'official_test',
@@ -111,8 +114,11 @@ def main():
 
     denoiser = build_denoiser(config, dcfg, device, use_ema=True, use_last=args.use_last,
                               in_ch=10 if prior is not None else 7)
-    diffusion = GaussianDiffusion(timesteps=dcfg['timesteps'], schedule=dcfg['schedule'],
-                                  predict=dcfg['predict']).to(device)
+    if args.deterministic:
+        diffusion = DirectRegression().to(device)
+    else:
+        diffusion = GaussianDiffusion(timesteps=dcfg['timesteps'], schedule=dcfg['schedule'],
+                                      predict=dcfg['predict']).to(device)
     template_mesh, _ = get_template_info(config)
     faces = np.asarray(template_mesh.faces)
     n_verts = len(template_mesh.vertices)

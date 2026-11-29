@@ -39,7 +39,7 @@ from torch.utils.tensorboard import SummaryWriter
 from config.config import read_config, resolve_config_file
 from utils.completion_dataset import MeshCompletionDataset
 from utils.funcs import get_mesh_matrices
-from utils.diffusion import GaussianDiffusion, EMA
+from utils.diffusion import GaussianDiffusion, DirectRegression, EMA
 from utils.diffusion_model import GraphUNetDenoiser
 from utils.normal_loss import (batched_faces, normal_cosine_loss,
                                normal_angle_degrees)
@@ -324,9 +324,14 @@ def train(config, dcfg, args):
         channel_mults=dcfg['channel_mults'],
         time_embed_dim=dcfg['time_embed_dim'],
     ).to(device)
-    diffusion = GaussianDiffusion(timesteps=dcfg['timesteps'],
-                                  schedule=dcfg['schedule'],
-                                  predict=dcfg['predict']).to(device)
+    if args.deterministic:
+        # Same network and losses, no diffusion: one forward pass, partial -> x0.
+        diffusion = DirectRegression().to(device)
+        print("Model: DETERMINISTIC regression (no diffusion, single forward pass)")
+    else:
+        diffusion = GaussianDiffusion(timesteps=dcfg['timesteps'],
+                                      schedule=dcfg['schedule'],
+                                      predict=dcfg['predict']).to(device)
     print(f"Prediction target: {dcfg['predict']}")
     ema = EMA(denoiser, decay=dcfg['ema_decay'])
 
@@ -518,6 +523,11 @@ def main():
                         help="with --pca_prior: probability of using the full PCA model "
                              "(seen-subject prior) instead of the cross-fitted one "
                              "(unseen-subject prior) for a training sample")
+    parser.add_argument("--deterministic", action='store_true',
+                        help="ablation: train the same graph U-Net as a deterministic "
+                             "regressor (no noise, no timesteps; partial mesh -> complete "
+                             "mesh in one forward pass). Requires --param x0. Checkpoints "
+                             "go to regress_x0[_tag]")
     parser.add_argument("--max_batches", type=int, default=None,
                         help="debug: stop each train/eval pass after this many batches")
     parser.add_argument("--seed", type=int, default=1)
@@ -538,6 +548,8 @@ def main():
 
     if args.resume and args.resume_from_weights:
         parser.error("--resume and --resume_from_weights are mutually exclusive")
+    if args.deterministic and args.param != 'x0':
+        parser.error("--deterministic needs --param x0 (it regresses the clean mesh)")
 
     torch.manual_seed(args.seed)
     np.random.seed(args.seed)
@@ -579,7 +591,7 @@ def main():
 
     # Isolate each ablation in its own checkpoint subfolder so the arms don't
     # overwrite each other's weights + scale file.
-    arm = f"predict_{dcfg['predict']}"
+    arm = f"{'regress' if args.deterministic else 'predict'}_{dcfg['predict']}"
     if args.tag:
         arm = f"{arm}_{args.tag}"
     config['checkpoint_dir'] = os.path.join(config['checkpoint_dir'], arm)
