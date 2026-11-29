@@ -2,6 +2,19 @@
 
 Newest first. Each entry lists code changes and experiments, with where outputs live (outputs themselves are not tracked).
 
+## 2026-11-29: Exp5 results, FaceCom on the Exp2 split
+- FaceCom was trained for 100 epochs. The best-on-val checkpoint is from epoch 97. Evaluation ran on every 2nd subset mesh, 150 samples per cell, at about 2.6 min per sample.
+- Missing-region L2 in mm on the 150 rows FaceCom covers, paired across all arms (`revision/exp2_baselines/results/compare_all_baselines.txt`):
+
+  | cell | 3DGeoMeshNet | FaceCom | PCA | Exp2 | Exp4 |
+  |---|---|---|---|---|---|
+  | ref | 1.657 | 8.050 | **0.325** | 1.521 | 0.417 |
+  | a | 3.518 | 8.950 | 2.162 | 2.160 | **1.739** |
+  | b | 2.172 | 10.482 | **0.434** | 1.659 | 0.482 |
+  | c | 4.148 | 9.466 | 2.210 | 2.428 | **1.772** |
+- FaceCom's mean is driven by divergent fits. In 11–22 of the 150 samples per cell, all of them patch or plane holes, the error is above 20 mm (max 106 mm). Its median error is 2.6–5.1 mm, still the worst of all arms. Excluding those samples, it is 3.1–5.2 mm, and Exp4 still beats it in every cell. Exp4 beats FaceCom on 99–100% of rows.
+- Caveat: these blow-ups come from FaceCom's own unmodified fitting stage. They need a look, and a median should be reported alongside the mean, before the number goes in the paper.
+
 ## 2026-11-27: Exp5 results, 3DGeoMeshNet on the Exp2 split
 - 3DGeoMeshNet was trained for 300 epochs. The best-on-val checkpoint is from about epoch 181 (val L1 0.0377). After the machine shut down overnight, evaluation resumed at cell c sample 149 and completed all four cells (300 samples each).
 - Missing-region L2 in mm, paired over the same rows (from `compare_baselines_exp2.py`):
