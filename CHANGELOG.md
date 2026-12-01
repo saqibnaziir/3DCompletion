@@ -2,6 +2,19 @@
 
 Newest first. Each entry lists code changes and experiments, with where outputs live (outputs themselves are not tracked).
 
+## 2026-12-01: Exp6 results, the deterministic twin of Exp4 beats the diffusion model
+- `det_exp4` was trained for 300 epochs (Nov 29 12:08 to Dec 1 13:43). The best-val checkpoint was saved Dec 1 08:39. It was tested on all four Exp2 cells, 7,068 samples.
+- Missing-region L2 in mm, paired over the full benchmark (`revision/exp6_deterministic/results/compare_det_exp4.txt`):
+
+  | cell | Det (no diffusion) | Exp4 | Exp2 | PCA | Det vs Exp4 |
+  |---|---|---|---|---|---|
+  | ref | **0.314** | 0.422 | 1.678 | 0.338 | −25.7% (better on 95% of rows) |
+  | a | **1.592** | 1.782 | 2.213 | 2.227 | −10.7% (85%) |
+  | b | **0.480** | 0.557 | 1.816 | 0.501 | −13.9% (86%) |
+  | c | **1.637** | 1.776 | 2.407 | 2.228 | −7.8% (79%) |
+- The deterministic model is also better on hole normals (−11 to −21%) and seam normals in every cell, and on every hole type. All p < 1e-23. A single diffusion sample is therefore worse on accuracy and on surface quality. The deterministic model also beats PCA in every cell; PCA keeps only cell b patch and plane holes (0.587 / 0.590 vs 0.605 / 0.623).
+- Consequence for the paper: diffusion cannot be justified by accuracy from a single sample. Next, compare against the mean of K diffusion samples, then decide the framing.
+
 ## 2026-11-29: Exp6 (reviewer B2), deterministic graph U-Net without diffusion (ready to train)
 - New `utils.diffusion.DirectRegression`, a drop-in replacement for `GaussianDiffusion`. The same `GraphUNetDenoiser` (identical parameter count), conditioning, weighted x0 MSE, geodesic depth ramp and normal loss are trained to map the partial mesh to the complete mesh in one forward pass. The noise input is zeros and t is fixed at 0. At test time the known vertices are copied from the input. The output is deterministic, so it gives no uncertainty.
 - `train_diffusion.py --deterministic` and `evaluate_benchmark.py --deterministic` use it (needs `--param x0`). Checkpoints go to `regress_x0[_tag]`.
