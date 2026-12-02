@@ -2,6 +2,20 @@
 
 Newest first. Each entry lists code changes and experiments, with where outputs live (outputs themselves are not tracked).
 
+## 2026-12-02: Exp6b, mean of K Exp4 samples vs the deterministic twin (cell c)
+- New `research/revision/exp6_deterministic/avg_samples_exp4.py` (local). For each benchmark sample it draws K Exp4 completions and scores each sample, the mean of the first k samples, normals, and the per-vertex spread (saved per vertex to `vertex/*.npz` for E1/E2). Resumable.
+- Cell c, 492 samples, K=5 (`revision/exp6_deterministic/results/compare_avg5_c.txt`). Missing-region mm:
+
+  | | K=1 | K=2 | K=3 | K=5 | Det |
+  |---|---|---|---|---|---|
+  | all | 1.798 | 1.671 | 1.629 | **1.592** | 1.637 |
+  | scatter | 0.375 | 0.341 | 0.329 | 0.318 | **0.317** |
+  | patch | 2.290 | 2.104 | 2.058 | **2.008** | 2.078 |
+  | plane cut | 2.730 | 2.568 | 2.499 | **2.449** | 2.517 |
+- Averaging closes the gap. The K=5 mean is −11.5% vs one sample and −2.8% vs Det (p=0.03; better on 49% of rows, so close to a tie). Hole normals: 4.86° vs Det 4.99° vs one sample 5.75°. Fitting err(K) = 1.542 + 0.257/K gives a K→∞ limit of about 1.54 mm. This confirms the explanation: one sample pays the sampling variance, and the mean removes it.
+- Spread vs per-vertex error: median per-sample Spearman ρ = 0.68 (scatter 0.78, patch 0.56, plane 0.65).
+- Note: sample 1 is not identical to the saved Exp4 run, because the RNG stream differs (that run went ref→c). K=1 gives 1.798 here vs 1.776 there, i.e. sampling noise.
+
 ## 2026-12-01: Exp6 results, the deterministic twin of Exp4 beats the diffusion model
 - `det_exp4` was trained for 300 epochs (Nov 29 12:08 to Dec 1 13:43). The best-val checkpoint was saved Dec 1 08:39. It was tested on all four Exp2 cells, 7,068 samples.
 - Missing-region L2 in mm, paired over the full benchmark (`revision/exp6_deterministic/results/compare_det_exp4.txt`):
