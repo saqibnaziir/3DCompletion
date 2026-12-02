@@ -2,6 +2,26 @@
 
 Newest first. Each entry lists code changes and experiments, with where outputs live (outputs themselves are not tracked).
 
+## 2026-12-02: Exp7, fine-detail metrics on cell c (all methods)
+- New local scripts in `research/revision/exp7_fine_metrics/`: `gen_completions.py` saves completed meshes (Det, Exp4 ×5 samples, Exp2, PCA); `score_fine_metrics.py` scores them; `run_exp7.bat <cell>` runs everything. The 3DGeoMeshNet and FaceCom Exp2 evaluators got `--save_meshes_dir`. Uses the official FLAME masks and the MediaPipe landmark embedding (`data/FLAME/`, not tracked).
+- Metrics, on missing vertices only: error per FLAME region (lips, nose, eyes, forehead, ears, neck, scalp); mouth opening/width and eye opening error (absolute and signed), only where the hole affects them; mouth open/closed agreement; 105-landmark error; detail ratio (uniform Laplacian, 1 = GT); mean-curvature error (cotangent Laplacian).
+- Outputs: `revision/exp7_fine_metrics/results/c/{summary.txt, per_case.csv, medians_baseline_subset.txt}`.
+- Cell c, full cell (492 cases), means:
+
+  | | Det | Exp4 avg5 | Exp4 1 sample | Exp2 | PCA |
+  |---|---|---|---|---|---|
+  | lips mm | 1.457 | **1.370** | 1.540 | 2.485 | 1.810 |
+  | nose mm | 0.769 | **0.753** | 0.944 | 1.191 | 1.279 |
+  | eyes mm | 0.713 | **0.698** | 0.821 | 1.010 | 1.353 |
+  | mouth opening err mm | 1.154 | **0.977** | 1.022 | 2.219 | 1.073 |
+  | mouth width err mm | 1.147 | **1.044** | 1.062 | 2.149 | 1.280 |
+  | mouth width bias mm | −0.937 | −0.458 | **−0.382** | −1.851 | −0.521 |
+  | landmark mm | 1.152 | **1.093** | 1.234 | 1.845 | 1.413 |
+  | detail ratio | 0.969 | 0.974 | **0.994** | 0.980 | 1.138 |
+  | curvature err 1/m | 56.53 | **56.34** | 69.34 | 79.75 | 108.88 |
+- On the 150-case baseline subset (medians, because FaceCom blows up on some cases): missing L2 Det 1.58, Exp4 avg5 1.50, 3DGeoMeshNet 3.88, FaceCom 5.07 mm; lips 0.80 / 0.69 / 8.57 / 8.45 mm; curvature error 54 / 55 / 119 / 169 1/m. Both baselines are 3–10× worse on every region and expression measure.
+- Findings: the mean of 5 Exp4 samples is best or tied on almost every fine measure. Det is systematically too narrow at the mouth (−0.94 mm) and slightly smooth (detail ratio 0.97), and a single diffusion sample keeps the most detail (0.99) but is noisier. PCA is about 14% too rough.
+
 ## 2026-12-02: Exp6b, mean of K Exp4 samples vs the deterministic twin (cell c)
 - New `research/revision/exp6_deterministic/avg_samples_exp4.py` (local). For each benchmark sample it draws K Exp4 completions and scores each sample, the mean of the first k samples, normals, and the per-vertex spread (saved per vertex to `vertex/*.npz` for E1/E2). Resumable.
 - Cell c, 492 samples, K=5 (`revision/exp6_deterministic/results/compare_avg5_c.txt`). Missing-region mm:
