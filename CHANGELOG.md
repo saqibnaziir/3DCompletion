@@ -2,6 +2,11 @@
 
 Newest first. Each entry lists code changes and experiments, with where outputs live (outputs themselves are not tracked).
 
+## 2026-12-03: Exp8 DFAUST split changed from 3/2 to 4/1 subjects
+- Three training bodies were too few to learn identity, so the split is now 4/1. The test subject is 50027 (seed 2026). Training uses 50002, 50007, 50009 and 50026: 2,217 meshes, 1,773 / 444 train/val. The test motions are unchanged (punching, jumping_jacks), and every frame of the unseen cells is used.
+- Cells: ref 717, a 1,701, b 1,146, c 246 samples. Leakage and processed-cache checks pass. The PCA prior now uses 4 cross-fitted folds of 1 subject; its error on held-out subjects drops from about 37 to about 30 mm (smoke run).
+- Training estimate: about 2.7 min per epoch, so 600 epochs take about 27 h per network. Nothing has been trained on the old split.
+
 ## 2026-12-03: Exp8, DFAUST (subject, motion) split set up: PCA, deterministic U-Net, diffusion
 - New local folder `research/revision/exp8_dfaust/`: `make_split.py` (the DFAUST version of the COMA Exp2 split), `step1_pca.bat` … `step5_avg5.bat`, `compare_exp8.py` and a README. New configs `research/configs/config_dfaust_exp8_{det,diff}.cfg`. Outputs go to `revision/exp8_dfaust/`.
 - Data on disk: 5 male DFAUST subjects, 14 motions, 3,487 meshes (stride 6). Test subjects 50002 and 50027 (random, seed 2026); test motions punching and jumping_jacks. `ref` holds out seen/seen frames with `t % 100 >= 90` (the COMA x91–x00 rule). Training + validation: 1,618 meshes (1,294 / 324). Cells: ref 516, a 1,869, b 762, c 630 samples, with the same 3 mask types and 5–40% holes as COMA. Leakage and processed-cache checks pass.
