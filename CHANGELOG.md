@@ -2,6 +2,12 @@
 
 Newest first. Each entry lists code changes and experiments, with where outputs live (outputs themselves are not tracked).
 
+## 2026-12-03: Exp8, DFAUST (subject, motion) split set up: PCA, deterministic U-Net, diffusion
+- New local folder `research/revision/exp8_dfaust/`: `make_split.py` (the DFAUST version of the COMA Exp2 split), `step1_pca.bat` … `step5_avg5.bat`, `compare_exp8.py` and a README. New configs `research/configs/config_dfaust_exp8_{det,diff}.cfg`. Outputs go to `revision/exp8_dfaust/`.
+- Data on disk: 5 male DFAUST subjects, 14 motions, 3,487 meshes (stride 6). Test subjects 50002 and 50027 (random, seed 2026); test motions punching and jumping_jacks. `ref` holds out seen/seen frames with `t % 100 >= 90` (the COMA x91–x00 rule). Training + validation: 1,618 meshes (1,294 / 324). Cells: ref 516, a 1,869, b 762, c 630 samples, with the same 3 mask types and 5–40% holes as COMA. Leakage and processed-cache checks pass.
+- Shared scripts gained options; their COMA defaults are unchanged. `check_processed.py` takes `--config_file`/`--exp_root`, and its mean check is now exact (it replays the seed-1 shuffle). `pca_completion.py` takes `--split_root`, `--out_dir`, `--n_tune_subjects` and `--sigma_grid`. `build_pca_prior.py` takes `--split_list`, `--out_dir` and `--chosen`, and its SVD rank is clamped. `avg_samples_exp4.py` takes `--config_file`/`--bench_root`.
+- Smoke-tested end to end (PCA, prior build, 20-batch training and evaluation of Det and Diff). Measured about 2 min per epoch, so 600 epochs take about 20 h per network. No results yet.
+
 ## 2026-12-02: Exp7, fine-detail metrics on cell c (all methods)
 - New local scripts in `research/revision/exp7_fine_metrics/`: `gen_completions.py` saves completed meshes (Det, Exp4 ×5 samples, Exp2, PCA); `score_fine_metrics.py` scores them; `run_exp7.bat <cell>` runs everything. The 3DGeoMeshNet and FaceCom Exp2 evaluators got `--save_meshes_dir`. Uses the official FLAME masks and the MediaPipe landmark embedding (`data/FLAME/`, not tracked).
 - Metrics, on missing vertices only: error per FLAME region (lips, nose, eyes, forehead, ears, neck, scalp); mouth opening/width and eye opening error (absolute and signed), only where the hole affects them; mouth open/closed agreement; 105-landmark error; detail ratio (uniform Laplacian, 1 = GT); mean-curvature error (cotangent Laplacian).
